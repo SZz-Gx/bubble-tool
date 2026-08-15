@@ -263,6 +263,7 @@ function hitBubble(p){for(const b of state.bubbles){const c=pctToPx(b);if(Math.h
 function selectBubble(id){state.selectedBubbleId=id;state.selectedAnnIndex=null;renderBubbles();}
 function deleteBubble(id){pushHistory();state.bubbles=state.bubbles.filter(b=>b.id!==id);if(state.selectedBubbleId===id)state.selectedBubbleId=null;renderBubbles();renderBubbleList();}
 function changeBubbleAngle(b,angle){pushHistory();b.angle=+angle.toFixed(1);b.dir=nearestDir(angle);renderBubbles();renderBubbleList();}
+function changeBubbleSize(b,size){pushHistory();b.size=+Math.max(0.1,size).toFixed(2);renderBubbles();drawOverlay();renderBubbleList();}
 async function editBubbleNumber(b){const v=await showModal('修改气泡编号（#'+b.num+'）',String(b.num));if(v==null)return;const n=+v;if(!n||n<=0)return Toast('编号须为正整数');if(state.bubbles.some(x=>x.num===n&&x.id!==b.id))return Toast('编号 '+n+' 已存在');pushHistory();b.num=n;renderBubbles();renderBubbleList();}
 function batchOffset(){const from=$('#batchFrom').value===''?null:+$('#batchFrom').value;const to=$('#batchTo').value===''?null:+$('#batchTo').value;const n=+$('#batchN').value||0;if(!n)return;const arr=state.bubbles.filter(b=>(from==null||b.num>=from)&&(to==null||b.num<=to));if(!arr.length)return Toast('没有符合条件的编号区间');
   /* 先模拟偏移，检测冲突；有冲突则不修改任何数据 */
@@ -543,7 +544,12 @@ function undo(){if(!state.history.length)return;const cur=JSON.parse(state.histo
 
 /* ---------- 右侧列表 ---------- */
 function renderBubbleList(){const ul=$('#bubbleList');ul.innerHTML='';if(!state.bubbles.length){ul.innerHTML='<div style="color:#9aa4b1;font-size:12px;text-align:center;padding:18px 0;">当前页暂无气泡</div>';return;}
-  state.bubbles.slice().sort((a,b)=>a.num-b.num).forEach(b=>{const li=document.createElement('li');li.className='bubble-item';li.innerHTML=`<span class="badge">${b.num}</span><span class="meta">(${b.x}%,${b.y}%) 角度:<input class="angle-input" type="number" value="${Math.round(((bubbleAngle(b)%360)+360)%360)}" min="0" max="360" step="1">°</span><span class="act"><button class="icon-btn" title="定位">◎</button><button class="icon-btn" title="删除">✕</button></span>`;
+  state.bubbles.slice().sort((a,b)=>a.num-b.num).forEach(b=>{const li=document.createElement('li');li.className='bubble-item';const sz=b.size!==undefined?b.size:DEFAULT_BUBBLE_SIZE_PCT;
+    li.innerHTML=`<span class="badge">${b.num}</span><span class="meta">大小:<input class="size-input" type="number" value="${sz}" min="0.1" max="60" step="0.1">% 角度:<input class="angle-input" type="number" value="${Math.round(((bubbleAngle(b)%360)+360)%360)}" min="0" max="360" step="1">°</span><span class="act"><button class="icon-btn" title="定位">◎</button><button class="icon-btn" title="删除">✕</button></span>`;
+    const si=li.querySelector('.size-input');
+    si.addEventListener('mousedown',ev=>ev.stopPropagation());
+    si.addEventListener('click',ev=>ev.stopPropagation());
+    si.addEventListener('change',ev=>{const v=+ev.target.value;if(!isNaN(v)&&v>0)changeBubbleSize(b,v);});
     const ai=li.querySelector('.angle-input');
     ai.addEventListener('mousedown',ev=>ev.stopPropagation());
     ai.addEventListener('click',ev=>ev.stopPropagation());
