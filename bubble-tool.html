@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>工程气泡图 & PDF 标注工具</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="bubble-tool.css?v=20260813b">
+</head>
+<body>
+<!-- 顶部常驻工具栏 -->
+<header class="toolbar" id="toolbar">
+  <div class="brand">
+    <span class="logo">📐</span>
+    <span class="brand-title">工程气泡图 · PDF 标注</span>
+    <span class="brand-sub" id="fileLabel">未加载文件</span>
+  </div>
+
+  <div class="tool-group" title="选择此工具后在 PDF 上点击操作">
+    <button class="tool-btn active" data-tool="select" title="选择/拖拽 (V)">✋ 选择</button>
+    <button class="tool-btn" data-tool="bubble" title="添加气泡标签 (B)">🏷️ 气泡</button>
+    <button class="tool-btn" data-tool="text" title="添加文本框 (T)">🔤 文本</button>
+    <button class="tool-btn" data-tool="arrow" title="绘制箭头 (A)">➤ 箭头</button>
+    <button class="tool-btn" data-tool="rect" title="空心矩形 (R)">▭ 矩形</button>
+    <button class="tool-btn" data-tool="circle" title="空心圆 (C)">◯ 圆</button>
+    <button class="tool-btn" data-tool="line" title="直线 (L)">╱ 直线</button>
+    <button class="tool-btn" data-tool="draw" title="自由手绘 (D)">✏️ 手绘</button>
+    <button class="tool-btn" data-tool="highlight" title="文字高亮 (H)">🖍️ 高亮</button>
+    <button class="tool-btn" data-tool="underline" title="文字下划线 (U)">﹎ 下划线</button>
+  </div>
+
+  <div class="tool-group">
+    <label class="color-pick" title="标注颜色">
+      色<input type="color" id="colorPicker" value="#e74c3c">
+    </label>
+    <button class="tool-btn" id="undoBtn" title="撤销 (Ctrl+Z)">↩ 撤销</button>
+    <button class="tool-btn" id="clearPageBtn" title="清除当前页所有标注">🗑 清页</button>
+  </div>
+
+  <div class="tool-group page-group">
+    <button class="tool-btn" id="firstPage" title="首页">⏮</button>
+    <button class="tool-btn" id="prevPage" title="上一页">◀</button>
+    <span class="page-info"><input type="number" id="pageInput" min="1" value="1"> / <span id="pageCount">-</span></span>
+    <button class="tool-btn" id="nextPage" title="下一页">▶</button>
+    <button class="tool-btn" id="lastPage" title="末页">⏭</button>
+    <button class="tool-btn" id="zoomOut" title="缩小">−</button>
+    <span class="page-info" id="zoomInfo">100%</span>
+    <button class="tool-btn" id="zoomIn" title="放大">+</button>
+  </div>
+
+  <div class="tool-group">
+    <button class="tool-btn primary" id="exportPdfBtn" title="保存修改并导出带标注的 PDF">💾 导出 PDF</button>
+    <button class="tool-btn" id="exportJsonBtn" title="导出标注配置 JSON">⤓ JSON</button>
+    <button class="tool-btn" id="importJsonBtn" title="导入标注配置 JSON">⤒ 导入</button>
+    <button class="tool-btn" id="helpBtn" title="新手引导">❔ 帮助</button>
+  </div>
+</header>
+
+<!-- 拖拽上传区 -->
+<section class="drop-zone" id="dropZone">
+  <div class="drop-inner">
+    <div class="drop-icon">📄</div>
+    <div class="drop-title">拖拽 PDF 文件到此处</div>
+    <div class="drop-sub">或 <button class="link-btn" id="pickFileBtn">点击选择文件</button></div>
+    <div class="drop-tip">支持多页工程图纸 · 所有处理均在浏览器本地完成，文件不会上传</div>
+  </div>
+  <input type="file" id="fileInput" accept="application/pdf" hidden>
+</section>
+
+<!-- 主工作区 -->
+<main class="workspace" id="workspace" hidden>
+  <!-- 左侧 PDF 画布 -->
+  <div class="canvas-wrap" id="canvasWrap">
+    <div class="canvas-scroll" id="canvasScroll">
+      <div class="canvas-stage" id="canvasStage">
+        <canvas id="pdfCanvas"></canvas>
+        <canvas id="overlayCanvas"></canvas>
+        <div class="bubble-layer" id="bubbleLayer"></div>
+      </div>
+    </div>
+    <div class="canvas-hint" id="canvasHint">当前工具：选择 — 在 PDF 上点击/框选操作</div>
+  </div>
+
+  <!-- 右侧面板 -->
+  <aside class="side-panel">
+    <div class="panel-tabs">
+      <button class="panel-tab active" data-tab="bubbles">气泡</button>
+      <button class="panel-tab" data-tab="ann">标注</button>
+      <button class="panel-tab" data-tab="batch">批量</button>
+    </div>
+
+    <div class="panel-body">
+      <!-- 气泡页 -->
+      <div class="panel-page" data-tab="bubbles">
+        <div class="panel-tip">选中气泡后：Shift+滚轮调大小（向上变大）；按 O 键箭头指向鼠标；拖外侧 ↻ 手柄 360° 旋转；下方「角度」输入框可精确微调。WASD/方向键快速定位四方向。Ctrl+滚轮以鼠标为焦点缩放图纸。</div>
+        <ul class="bubble-list" id="bubbleList"></ul>
+      </div>
+      <!-- 标注页 -->
+      <div class="panel-page" data-tab="ann" hidden>
+        <div class="panel-tip">点击选中标注后，拖拽出现的橙色方块手柄可调整大小（箭头/直线拖两端点，文本拖右下角手柄调字号）；按 Delete 键或 ✕ 删除。</div>
+        <ul class="ann-list" id="annList"></ul>
+      </div>
+      <!-- 批量页 -->
+      <div class="panel-page" data-tab="batch" hidden>
+        <div class="batch-card">
+          <div class="batch-title">气泡序号区间整体 +n</div>
+          <div class="batch-row">
+            <label>起始编号 <input type="number" id="batchFrom" placeholder="含"></label>
+            <label>结束编号 <input type="number" id="batchTo" placeholder="含，留空=全部"></label>
+          </div>
+          <div class="batch-row">
+            <label>偏移量 n <input type="number" id="batchN" value="1"></label>
+            <button class="tool-btn primary" id="batchApply">应用 +n</button>
+          </div>
+          <div class="batch-note">例：将编号 3~10 整体 +1 → 变为 4~11（同页内自动校验冲突）。</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<!-- 右键菜单 -->
+<div class="ctx-menu" id="ctxMenu" hidden>
+  <button data-act="addBubble">🏷️ 在该处添加气泡标签</button>
+  <button data-act="delBubble">🗑️ 删除该气泡标签</button>
+  <button data-act="editDir">↺ 修改箭头指向（WASD/方向键）</button>
+  <button data-act="editNum">✏️ 修改数字编号…</button>
+</div>
+
+<!-- 编号输入弹窗 -->
+<div class="modal-mask" id="modalMask" hidden>
+  <div class="modal">
+    <div class="modal-title" id="modalTitle">修改编号</div>
+    <input class="modal-input" id="modalInput" type="number" placeholder="输入新编号">
+    <div class="modal-actions">
+      <button class="tool-btn" id="modalCancel">取消</button>
+      <button class="tool-btn primary" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 文本框输入弹窗 -->
+<div class="modal-mask" id="textModalMask" hidden>
+  <div class="modal">
+    <div class="modal-title">添加文本框</div>
+    <textarea class="modal-input" id="textModalInput" rows="3" placeholder="输入文字"></textarea>
+    <div class="modal-actions">
+      <button class="tool-btn" id="textModalCancel">取消</button>
+      <button class="tool-btn primary" id="textModalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast" hidden></div>
+
+<!-- 新手引导 -->
+<div class="tour-mask" id="tourMask" hidden>
+  <div class="tour-card" id="tourCard">
+    <div class="tour-step" id="tourStep">1 / 6</div>
+    <div class="tour-title" id="tourTitle">欢迎使用工程气泡图标注工具</div>
+    <div class="tour-desc" id="tourDesc">本向导将用 6 步带你快速上手。</div>
+    <div class="tour-actions">
+      <button class="tool-btn" id="tourSkip">跳过</button>
+      <button class="tool-btn primary" id="tourNext">下一步</button>
+    </div>
+  </div>
+  <div class="tour-spot" id="tourSpot" hidden></div>
+</div>
+
+<!-- 依赖库：优先加载本地 vendor\（init.bat 下载），缺失或失败时自动回退 CDN -->
+<script>
+(function(){
+  var PDF_CDN='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.7.76/build/pdf.min.mjs';
+  var WORKER_CDN='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.7.76/build/pdf.worker.min.mjs';
+  var LIB_CDN='https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+  /* 注意：ES module 的 import 说明符必须是以 ./ ../ 或协议开头的合法 URL，
+   * 裸的 vendor/xxx 会被浏览器直接拒绝（且该错误不会触发 script.onerror） */
+  var LOCAL='./vendor/';
+  function loadScript(src){
+    return new Promise(function(res,rej){
+      var s=document.createElement('script');
+      s.src=src;
+      s.onload=res;
+      s.onerror=function(){rej(new Error(src));};
+      document.head.appendChild(s);
+    });
+  }
+  /* 以 ES module 方式加载 pdf.js 主库，并同步设置 worker 路径。
+   * 注意：动态内联 module script 执行成功时不一定触发 load 事件（Chrome 实测），
+   * 因此这里轮询 window.pdfjsLib 判断就绪，error 事件用于快速失败回退。 */
+  function loadPdfJs(local){
+    return new Promise(function(res,rej){
+      var src=local?LOCAL+'pdf.min.mjs':PDF_CDN;
+      var worker=local?LOCAL+'pdf.worker.min.mjs':WORKER_CDN;
+      var s=document.createElement('script');
+      s.type='module';
+      s.text="import * as pdfjsLib from '"+src+"';window.pdfjsLib=pdfjsLib;pdfjsLib.GlobalWorkerOptions.workerSrc='"+worker+"';";
+      var t0=Date.now();
+      var timer=setInterval(function(){
+        if(window.pdfjsLib){clearInterval(timer);res();}
+        else if(Date.now()-t0>20000){clearInterval(timer);rej(new Error('pdf.js 加载超时: '+src));}
+      },100);
+      s.onerror=function(){clearInterval(timer);rej(new Error(src));};
+      document.head.appendChild(s);
+    });
+  }
+  function showFatal(msg){
+    var d=document.createElement('div');
+    d.style.cssText='position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#f4f6fb;color:#c0392b;font:14px/1.9 sans-serif;text-align:center;padding:24px;';
+    d.innerHTML='<div><b>依赖库加载失败</b><br>'+msg+'<br><br>请检查网络后刷新页面，<br>或先运行 init.bat 下载离线依赖，再用 start.bat 启动本地服务。</div>';
+    document.body.appendChild(d);
+  }
+  (async function(){
+    try{
+      /* pdf.js：本地优先，失败回退 CDN（file:// 直接打开时本地模块会因 CORS 失败，自动走 CDN） */
+      try{ await loadPdfJs(true); }
+      catch(e){ await loadPdfJs(false); }
+      /* pdf-lib：本地优先，失败回退 CDN */
+      try{ await loadScript(LOCAL+'pdf-lib.min.js'); }
+      catch(e){ await loadScript(LIB_CDN); }
+      /* 主程序：DOM 可能尚未就绪，bubble-tool.js 内部按 readyState 自行初始化
+       * 加版本参数防止浏览器缓存旧版 JS（旧版存在方向键/右键菜单 bug） */
+      await loadScript('bubble-tool.js?v=20260813b');
+    }catch(err){
+      console.error('依赖加载失败：',err);
+      showFatal(err.message);
+    }
+  })();
+})();
+</script>
+<!-- 页面关闭时通知本地服务器自动停止（关闭 HTML 即停止程序） -->
+<script>
+window.addEventListener('pagehide',function(){
+  try{navigator.sendBeacon('./__shutdown');}catch(e){}
+});
+</script>
+</body>
+</html>
