@@ -26,3 +26,23 @@ bubble-tool.html — 版本号 bump 到 v=20260813e（防缓存，确保你看�
 
 想要更暗/更纯的「黑金」色，改 bubble-tool.js 顶部第 323 行的 GOLD_BORDER_COLOR 即可
 想要更粗/更细的描边，调整同函数里的 Math.max(1.5, r*0.12) 系数
+
+根因
+上一轮改动（「修改边框颜色以及填充色的默认色bug」）把气泡箭头的箭头头改成了用 pg.drawPolygon 画填充三角形，但 vendor/pdf-lib.min.js 是 pdf-lib 1.17.1，它没有 drawPolygon 这个方法。
+
+只要 PDF 上有一个气泡，点「💾 导出 PDF」时 exportAnnotatedPDF 就会对每个气泡调用 drawArrow，走到 pg.drawPolygon(...) 时抛错：
+
+TypeError: pg.drawPolygon is not a function
+
+异常被 catch 捕获后只弹出 Toast「导出失败」，PDF 就下载不出来。
+
+修复
+在 bubble-tool.js 的 drawArrow 里，把 drawPolygon 换成 pdf-lib 1.17.1 支持的 drawSvgPath 来画三角形：
+
+pg.drawSvgPath(`M ${x2} ${-y2} L ${w1.x} ${-w1.y} L ${w2.x} ${-w2.y} Z`, {
+  color, borderColor, borderWidth: 0.8, opacity: fo, borderOpacity: 1,
+});
+
+关键点：drawSvgPath 内部会对 SVG path 做 scale(1,-1)（SVG 的 y 向下 → PDF 的 y 向上翻转），所以这里把 PDF 坐标的 y 取负，抵消翻转后正好落在原坐标，箭头方向不变。填充/描边透明度语义（opacity=填充、borderOpacity=描边）与原 drawPolygon 一致。
+
+同时在 bubble-tool.html 里把 bubble-tool.js 的加载版本号从 v=20260813h bump 到 v=20260813i，避免浏览器缓存旧代码。

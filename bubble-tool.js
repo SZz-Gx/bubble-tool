@@ -861,18 +861,21 @@ function renderBubbles() {
 /* ---------- 气泡背景：逐像素墨水遮罩（压到线条/图像处变黑） ---------- */
 /* 在 targetCtx 上画一个填充 fillColor 的圆，并对 srcCanvas 上对应位置亮度低于 INK_THRESHOLD 的
  * 「墨水」像素覆盖为黑色，从而透出 PDF 线条/图像。target 与 src 可为不同坐标系：
- * (tcx,tcy) 为目标圆中心，(scx,scy) 为源 canvas 上与之对应的中心（两者同缩放）。 */
-function drawInkMaskedCircle(targetCtx, srcCanvas, tcx, tcy, r, fillColor, borderColor, scx, scy) {
+ * (tcx,tcy) 为目标圆中心，(scx,scy) 为源 canvas 上与之对应的中心。
+ * srcScale = 源 canvas 每 1 个目标像素对应的源像素数（默认 1，即两者同缩放）。
+ * skipBorder = true 时跳过外圈描边（导出时描边改用 PDF 矢量绘制，避免位图糊边）。 */
+function drawInkMaskedCircle(targetCtx, srcCanvas, tcx, tcy, r, fillColor, borderColor, scx, scy, srcScale = 1, skipBorder = false) {
   targetCtx.beginPath();
   targetCtx.arc(tcx, tcy, r, 0, Math.PI * 2);
   targetCtx.fillStyle = fillColor;
   targetCtx.fill();
   const sw = srcCanvas.width,
     sh = srcCanvas.height;
-  const sx0 = Math.max(0, Math.floor(scx - r)),
-    sy0 = Math.max(0, Math.floor(scy - r));
-  const sx1 = Math.min(sw, Math.ceil(scx + r)),
-    sy1 = Math.min(sh, Math.ceil(scy + r));
+  const rs = r * srcScale;
+  const sx0 = Math.max(0, Math.floor(scx - rs)),
+    sy0 = Math.max(0, Math.floor(scy - rs));
+  const sx1 = Math.min(sw, Math.ceil(scx + rs)),
+    sy1 = Math.min(sh, Math.ceil(scy + rs));
   if (sx1 > sx0 && sy1 > sy0) {
     const x0 = Math.floor(tcx - r),
       y0 = Math.floor(tcy - r),
@@ -881,13 +884,13 @@ function drawInkMaskedCircle(targetCtx, srcCanvas, tcx, tcy, r, fillColor, borde
     const img = srcCanvas.getContext('2d').getImageData(sx0, sy0, sx1 - sx0, sy1 - sy0).data;
     targetCtx.fillStyle = '#000000';
     for (let ty = y0; ty < y1; ty++) {
-      const sy = scy + (ty - tcy);
+      const sy = Math.floor(scy + (ty - tcy) * srcScale);
       if (sy < sy0 || sy >= sy1) continue;
       for (let tx = x0; tx < x1; tx++) {
         const dx = tx - tcx,
           dy = ty - tcy;
         if (dx * dx + dy * dy > r * r) continue;
-        const sx = scx + (tx - tcx);
+        const sx = Math.floor(scx + (tx - tcx) * srcScale);
         if (sx < sx0 || sx >= sx1) continue;
         const i = ((sy - sy0) * (sx1 - sx0) + (sx - sx0)) * 4;
         const L = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
@@ -895,6 +898,7 @@ function drawInkMaskedCircle(targetCtx, srcCanvas, tcx, tcy, r, fillColor, borde
       }
     }
   }
+  if (skipBorder) return;
   /* 外圈描边（最后画、始终不透明，保证透明气泡下边框仍可见） */
   targetCtx.globalAlpha = 1;
   const bw = Math.max(1.5, r * 0.12);
@@ -1688,32 +1692,38 @@ async function exportAnnotatedPDF() {
         const bcc = hexToRgb(bubbleBorderColor(b));
         const borderRgb = rgb(bcc[0], bcc[1], bcc[2]);
         if (inkCanvas) {
-          const pr = rad * pageScale,
-            d = Math.max(4, Math.ceil(pr * 2));
+          /* 气泡底色 + 墨水遮罩（压线变黑）用高分辨率位图，避免低分辨率导致的锯齿/糊边；
+           * 外圈描边不在这里画（skipBorder），改用下方矢量 drawCircle，保证轮廓清晰 */
+          const inkScale = 3; /* 约 216 DPI，远高于旧 pageScale（≤1.5≈108 DPI，大图更低） */
+          const pad = 2; /* 位图边距，防止抗锯齿/圆边被画布边缘裁切 */
+          const pr = rad * inkScale;
+          const d = Math.max(8, Math.ceil(pr * 2) + pad * 2);
           const pngCnv = document.createElement('canvas');
           pngCnv.width = pngCnv.height = d;
           const pctx = pngCnv.getContext('2d');
+          const center = d / 2;
           const px0 = (b.x / 100) * pw * pageScale,
             py0 = (b.y / 100) * ph * pageScale;
           pctx.globalAlpha = bubbleOpacity(b);
-          drawInkMaskedCircle(pctx, inkCanvas, pr, pr, pr, col, bubbleBorderColor(b), px0, py0);
+          drawInkMaskedCircle(pctx, inkCanvas, center, center, pr, col, bubbleBorderColor(b), px0, py0, pageScale / inkScale, true);
           pctx.globalAlpha = 1;
           const blob = await new Promise((res) => pngCnv.toBlob(res, 'image/png'));
           if (blob) {
             const img = await pdfDoc.embedPng(new Uint8Array(await blob.arrayBuffer()));
-            pg.drawImage(img, { x: cx - rad, y: cy - rad, width: rad * 2, height: rad * 2 });
+            const w = d / inkScale;
+            pg.drawImage(img, { x: cx - w / 2, y: cy - w / 2, width: w, height: w });
           }
         } else {
-          pg.drawCircle({
-            x: cx,
-            y: cy,
-            size: rad,
-            color: colRgb,
-            borderColor: colRgb,
-            borderWidth: 0,
-            opacity: bubbleOpacity(b),
-          });
+          pg.drawCircle({ x: cx, y: cy, size: rad, color: colRgb, opacity: bubbleOpacity(b) });
         }
+        /* 外圈描边：矢量绘制（清晰不糊，且与预览的边框颜色一致） */
+        pg.drawCircle({
+          x: cx,
+          y: cy,
+          size: rad,
+          borderColor: borderRgb,
+          borderWidth: Math.max(1.2, rad * 0.12),
+        });
         pg.drawText(String(b.num), {
           x: cx - rad * 0.3,
           y: cy - rad * 0.36,
@@ -1745,24 +1755,24 @@ async function exportAnnotatedPDF() {
   }
 }
 function drawArrow(pg, cx, cy, angle, rad, color, borderColor, fillOpacity) {
-  /* angle 为屏幕角度（度，0=上、顺时针），映射到 PDF 坐标（PDF y 轴向上） */
+  /* angle 为屏幕角度（度，0=上、顺时针）。箭头与预览层一致：
+   * 仅一个贴着气泡外圈、顶点朝外的三角形（无「指向轴」杆）。 */
   const a = (angle * Math.PI) / 180;
-  const th = Math.atan2(Math.cos(a), Math.sin(a)); /* 方向角：cos(th)=sin(a), sin(th)=cos(a) */
-  const len = Math.max(8, rad * 1.2),
-    al = Math.max(5, rad * 0.6);
-  const x1 = cx,
-    y1 = cy;
-  const x2 = cx + len * Math.cos(th),
-    y2 = cy + len * Math.sin(th);
-  const w1 = { x: x2 - al * Math.cos(th - 0.4), y: y2 - al * Math.sin(th - 0.4) };
-  const w2 = { x: x2 - al * Math.cos(th + 0.4), y: y2 - al * Math.sin(th + 0.4) };
+  const al = Math.max(4, rad * 0.7); /* 箭头头长度：顶点到气泡外圈的距离 */
+  const aw = Math.max(3, rad * 0.4); /* 箭头头底边半宽 */
   const fo = fillOpacity === undefined ? 1 : fillOpacity;
-  /* 杆：先画轮廓（粗边框色，不透明），再画填充（细主体色，透明度随气泡） */
-  pg.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, color: borderColor, thickness: 2.8 });
-  pg.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, color, thickness: 1.6, opacity: fo });
-  /* 箭头头：填充三角形（主体色，透明度随气泡）+ 轮廓描边（边框色，不透明） */
-  pg.drawPolygon({
-    points: [{ x: x2, y: y2 }, w1, w2],
+  /* 屏幕方向（y 向下）d=(sin a, -cos a)；转 PDF（y 向上）后：
+   * 顶点 = 圆心 + d*(rad+al)，底边中点 = 圆心 + d*rad，
+   * 底边两端沿垂直方向 p=(cos a, sin a) 偏移 ±aw。 */
+  const vx = cx + Math.sin(a) * (rad + al),
+    vy = cy + Math.cos(a) * (rad + al);
+  const bx = cx + Math.sin(a) * rad,
+    by = cy + Math.cos(a) * rad;
+  const w1 = { x: bx - Math.cos(a) * aw, y: by + Math.sin(a) * aw };
+  const w2 = { x: bx + Math.cos(a) * aw, y: by - Math.sin(a) * aw };
+  /* 填充三角形 + 轮廓描边。pdf-lib 1.17.1 无 drawPolygon，用 drawSvgPath；
+   * 它内部会对 SVG path 做 scale(1,-1)（y 翻转），故 y 取负抵消后落在原坐标。 */
+  pg.drawSvgPath(`M ${vx} ${-vy} L ${w1.x} ${-w1.y} L ${w2.x} ${-w2.y} Z`, {
     color,
     borderColor,
     borderWidth: 0.8,
