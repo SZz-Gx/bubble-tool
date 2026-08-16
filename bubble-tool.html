@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>工程气泡图 & PDF 标注工具</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="bubble-tool.css?v=20260813b">
+<link rel="stylesheet" href="bubble-tool.css?v=20260813c">
 </head>
 <body>
 <!-- 顶部常驻工具栏 -->
@@ -75,6 +75,7 @@
       <div class="canvas-stage" id="canvasStage">
         <canvas id="pdfCanvas"></canvas>
         <canvas id="overlayCanvas"></canvas>
+        <canvas id="bubbleBgCanvas"></canvas>
         <div class="bubble-layer" id="bubbleLayer"></div>
       </div>
     </div>
@@ -221,7 +222,7 @@
       catch(e){ await loadScript(LIB_CDN); }
       /* 主程序：DOM 可能尚未就绪，bubble-tool.js 内部按 readyState 自行初始化
        * 加版本参数防止浏览器缓存旧版 JS（旧版存在方向键/右键菜单 bug） */
-      await loadScript('bubble-tool.js?v=20260813b');
+      await loadScript('bubble-tool.js?v=20260813c');
     }catch(err){
       console.error('依赖加载失败：',err);
       showFatal(err.message);

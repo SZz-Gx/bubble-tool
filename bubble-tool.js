@@ -59,6 +59,11 @@ function bindEvents(){
   /* 工具栏 */
   $$('.tool-btn[data-tool]').forEach(b=>b.addEventListener('click',()=>setTool(b.dataset.tool)));
   $('#colorPicker').addEventListener('input',e=>state.color=e.target.value);
+  /* 选中气泡时，工具栏颜色选择器用于修改该气泡颜色（change 确认时记一次历史，便于撤销） */
+  $('#colorPicker').addEventListener('change',e=>{
+    const sb=state.bubbles.find(b=>b.id===state.selectedBubbleId);
+    if(sb)changeBubbleColor(sb,e.target.value);
+  });
   $('#undoBtn').addEventListener('click',undo);
   /* 清页直接执行、不再弹确认框（可撤销），保持无弹窗体验 */
   $('#clearPageBtn').addEventListener('click',()=>{pushHistory();state.annByPage[state.pageNum]=[];syncPageData();redraw();renderAnnList();Toast('已清除当前页标注（可撤销）');});
@@ -191,6 +196,7 @@ async function renderPage(){
   /* overlay 同步尺寸：三层（pdfCanvas/overlayCanvas/bubbleLayer）都用同一 viewport 尺寸，
    * 并让 canvasStage 不随 flex 收缩，否则缩放时 PDF 内容与标注层错位 */
   const ov=$('#overlayCanvas');ov.width=viewport.width;ov.height=viewport.height;ov.style.width=viewport.width+'px';ov.style.height=viewport.height+'px';
+  const bbg=$('#bubbleBgCanvas');bbg.width=viewport.width;bbg.height=viewport.height;bbg.style.width=viewport.width+'px';bbg.style.height=viewport.height+'px';
   $('#canvasStage').style.width=viewport.width+'px';$('#canvasStage').style.height=viewport.height+'px';
   state.viewport=viewport;state.pageInfo={w:viewport.width,h:viewport.height,scale};
   $('#pageInput').value=state.pageNum;$('#zoomInfo').textContent=Math.round(state.scale/1.2*100)+'%';
@@ -258,7 +264,8 @@ function onStageDblClick(ev){const p=eventToStage(ev);const b=hitBubble(p);if(b)
 
 /* ---------- 气泡 CRUD ---------- */
 function nextBubbleNum(){const nums=state.bubbles.map(b=>b.num);let n=1;while(nums.includes(n))n++;return n;}
-function addBubble(p){const b={id:'b'+Date.now(),num:nextBubbleNum(),x:+(p.x/state.pageInfo.w*100).toFixed(2),y:+(p.y/state.pageInfo.h*100).toFixed(2),dir:'up'};pushHistory();state.bubbles.push(b);renderBubbles();renderBubbleList();selectBubble(b.id);Toast('已添加气泡 #'+b.num);}
+function addBubble(p){const b={id:'b'+Date.now(),num:nextBubbleNum(),x:+(p.x/state.pageInfo.w*100).toFixed(2),y:+(p.y/state.pageInfo.h*100).toFixed(2),dir:'up',color:DEFAULT_BUBBLE_COLOR};pushHistory();state.bubbles.push(b);renderBubbles();renderBubbleList();selectBubble(b.id);Toast('已添加气泡 #'+b.num);}
+function changeBubbleColor(b,color){if(!b)return;const v=/^#[0-9a-fA-F]{6}$/.test(color)?color:DEFAULT_BUBBLE_COLOR;pushHistory();b.color=v;renderBubbles();drawOverlay();renderBubbleList();}
 function hitBubble(p){for(const b of state.bubbles){const c=pctToPx(b);if(Math.hypot(p.x-c.x,p.y-c.y)<=Math.max(20,bubbleSizePx(b)/2+4))return b;}return null;}
 function selectBubble(id){state.selectedBubbleId=id;state.selectedAnnIndex=null;renderBubbles();}
 function deleteBubble(id){pushHistory();state.bubbles=state.bubbles.filter(b=>b.id!==id);if(state.selectedBubbleId===id)state.selectedBubbleId=null;renderBubbles();renderBubbleList();}
@@ -279,15 +286,20 @@ function bubbleAngle(b){if(b.angle!==undefined)return b.angle;return {up:0,right
 /* 气泡尺寸：size 为直径占页面宽度百分比，渲染时按当前视口宽度换算，
  * 这样缩放图纸时气泡与图纸等比例放大缩小（位置和大小都跟随图纸） */
 const DEFAULT_BUBBLE_SIZE_PCT=3.15; /* 默认直径约占页面宽 3.15%（≈34px @ 100% 缩放、约 1080px 视口） */
+const DEFAULT_BUBBLE_COLOR='#2f6feb'; /* 气泡默认颜色（与旧版 --primary 一致） */
+/* 墨水检测阈值：PDF 像素亮度低于此值视为「线条/图像」内容（黑白工程图：白底≈255、墨线≈0）。
+ * 取值偏宽松，以覆盖灰色扫描件与抗锯齿细线。 */
+const INK_THRESHOLD=200;
 function bubbleSizePx(b){return (b.size!==undefined?b.size:DEFAULT_BUBBLE_SIZE_PCT)/100*state.pageInfo.w;}
 function nearestDir(angle){angle=((angle%360)+360)%360;if(angle>=315||angle<45)return 'up';if(angle<135)return 'right';if(angle<225)return 'down';return 'left';}
-function renderBubbles(){const layer=$('#bubbleLayer');layer.innerHTML='';state.bubbles.forEach(b=>{const c=pctToPx(b);const size=bubbleSizePx(b);const el=document.createElement('div');el.className='bubble'+(state.selectedBubbleId===b.id?' selected':'');el.style.left=c.x+'px';el.style.top=c.y+'px';el.style.width=size+'px';el.style.height=size+'px';el.style.fontSize=Math.max(8,Math.round(size*0.4))+'px';
-  const num=document.createElement('span');num.className='num';num.textContent=b.num;el.appendChild(num);
+function renderBubbles(){drawBubbleBackgrounds();const layer=$('#bubbleLayer');layer.innerHTML='';state.bubbles.forEach(b=>{const c=pctToPx(b);const size=bubbleSizePx(b);const col=bubbleColor(b);const el=document.createElement('div');el.className='bubble'+(state.selectedBubbleId===b.id?' selected':'');el.style.left=c.x+'px';el.style.top=c.y+'px';el.style.width=size+'px';el.style.height=size+'px';el.style.fontSize=Math.max(8,Math.round(size*0.4))+'px';
+  const num=document.createElement('span');num.className='num';num.style.color=complementColor(col);num.textContent=b.num;el.appendChild(num);
   /* 箭头旋转层绕气泡中心旋转，实现 360° 任意指向 */
   const rot=document.createElement('div');rot.className='arrow-rot';rot.style.transform='rotate('+bubbleAngle(b)+'deg)';
   const arr=document.createElement('div');arr.className='arrow';
   const aw=Math.max(4,Math.round(size*0.2)),al=Math.max(6,Math.round(size*0.35));
   arr.style.borderWidth='0 '+aw+'px '+al+'px '+aw+'px';
+  arr.style.borderColor='transparent transparent '+col+' transparent';
   rot.appendChild(arr);el.appendChild(rot);
   /* 注意：mousedown 不阻止冒泡，让 canvasStage 的选择/拖拽逻辑统一处理；
    * contextmenu 也不阻止冒泡（仅 preventDefault 防浏览器菜单），
@@ -295,6 +307,36 @@ function renderBubbles(){const layer=$('#bubbleLayer');layer.innerHTML='';state.
   el.addEventListener('mousedown',ev=>{selectBubble(b.id);});
   el.addEventListener('contextmenu',ev=>{ev.preventDefault();selectBubble(b.id);});
   layer.appendChild(el);});}
+/* ---------- 气泡背景：逐像素墨水遮罩（压到线条/图像处变黑） ---------- */
+/* 在 targetCtx 上画一个填充 fillColor 的圆，并对 srcCanvas 上对应位置亮度低于 INK_THRESHOLD 的
+ * 「墨水」像素覆盖为黑色，从而透出 PDF 线条/图像。target 与 src 可为不同坐标系：
+ * (tcx,tcy) 为目标圆中心，(scx,scy) 为源 canvas 上与之对应的中心（两者同缩放）。 */
+function drawInkMaskedCircle(targetCtx,srcCanvas,tcx,tcy,r,fillColor,scx,scy){
+  targetCtx.beginPath();targetCtx.arc(tcx,tcy,r,0,Math.PI*2);targetCtx.fillStyle=fillColor;targetCtx.fill();
+  const sw=srcCanvas.width,sh=srcCanvas.height;
+  const x0=Math.floor(tcx-r),y0=Math.floor(tcy-r),x1=Math.ceil(tcx+r),y1=Math.ceil(tcy+r);
+  const sx0=Math.max(0,Math.floor(scx-r)),sy0=Math.max(0,Math.floor(scy-r));
+  const sx1=Math.min(sw,Math.ceil(scx+r)),sy1=Math.min(sh,Math.ceil(scy+r));
+  if(sx1<=sx0||sy1<=sy0)return;
+  const img=srcCanvas.getContext('2d').getImageData(sx0,sy0,sx1-sx0,sy1-sy0).data;
+  targetCtx.fillStyle='#000000';
+  for(let ty=y0;ty<y1;ty++){
+    const sy=scy+(ty-tcy);if(sy<sy0||sy>=sy1)continue;
+    for(let tx=x0;tx<x1;tx++){
+      const dx=tx-tcx,dy=ty-tcy;if(dx*dx+dy*dy>r*r)continue;
+      const sx=scx+(tx-tcx);if(sx<sx0||sx>=sx1)continue;
+      const i=((sy-sy0)*(sx1-sx0)+(sx-sx0))*4;
+      const L=0.299*img[i]+0.587*img[i+1]+0.114*img[i+2];
+      if(L<INK_THRESHOLD)targetCtx.fillRect(tx,ty,1,1);
+    }
+  }
+}
+function drawBubbleBackgrounds(){
+  const bg=$('#bubbleBgCanvas');if(!bg||!bg.width)return;
+  const pdf=$('#pdfCanvas');if(!pdf.width)return;
+  const ctx=bg.getContext('2d');ctx.clearRect(0,0,bg.width,bg.height);
+  state.bubbles.forEach(b=>{const c=pctToPx(b);const r=bubbleSizePx(b)/2;drawInkMaskedCircle(ctx,pdf,c.x,c.y,r,bubbleColor(b),c.x,c.y);});
+}
 function drawOverlay(){const ov=$('#overlayCanvas');const ctx=ov.getContext('2d');ctx.clearRect(0,0,ov.width,ov.height);
   state.anns.forEach((a,i)=>{drawAnn(ctx,a);if(i===state.selectedAnnIndex)drawAnnSelection(ctx,a);});
   if(state.drawing) drawAnn(ctx,state.drawing);
@@ -544,8 +586,12 @@ function undo(){if(!state.history.length)return;const cur=JSON.parse(state.histo
 
 /* ---------- 右侧列表 ---------- */
 function renderBubbleList(){const ul=$('#bubbleList');ul.innerHTML='';if(!state.bubbles.length){ul.innerHTML='<div style="color:#9aa4b1;font-size:12px;text-align:center;padding:18px 0;">当前页暂无气泡</div>';return;}
-  state.bubbles.slice().sort((a,b)=>a.num-b.num).forEach(b=>{const li=document.createElement('li');li.className='bubble-item';const sz=b.size!==undefined?b.size:DEFAULT_BUBBLE_SIZE_PCT;
-    li.innerHTML=`<span class="badge">${b.num}</span><span class="meta">大小:<input class="size-input" type="number" value="${sz}" min="0.1" max="60" step="0.1">% 角度:<input class="angle-input" type="number" value="${Math.round(((bubbleAngle(b)%360)+360)%360)}" min="0" max="360" step="1">°</span><span class="act"><button class="icon-btn" title="定位">◎</button><button class="icon-btn" title="删除">✕</button></span>`;
+  state.bubbles.slice().sort((a,b)=>a.num-b.num).forEach(b=>{const li=document.createElement('li');li.className='bubble-item';const sz=b.size!==undefined?b.size:DEFAULT_BUBBLE_SIZE_PCT;const col=bubbleColor(b);const ccol=complementColor(col);
+    li.innerHTML=`<span class="badge" style="background:${col};color:${ccol}">${b.num}</span><input class="color-input" type="color" value="${col}" title="气泡颜色"><span class="meta">大小:<input class="size-input" type="number" value="${sz}" min="0.1" max="60" step="0.1">% 角度:<input class="angle-input" type="number" value="${Math.round(((bubbleAngle(b)%360)+360)%360)}" min="0" max="360" step="1">°</span><span class="act"><button class="icon-btn" title="定位">◎</button><button class="icon-btn" title="删除">✕</button></span>`;
+    const ci=li.querySelector('.color-input');
+    ci.addEventListener('mousedown',ev=>ev.stopPropagation());
+    ci.addEventListener('click',ev=>ev.stopPropagation());
+    ci.addEventListener('change',ev=>changeBubbleColor(b,ev.target.value));
     const si=li.querySelector('.size-input');
     si.addEventListener('mousedown',ev=>ev.stopPropagation());
     si.addEventListener('click',ev=>ev.stopPropagation());
@@ -577,13 +623,36 @@ async function exportAnnotatedPDF(){if(!state.pdfDoc)return Toast('请先加载 
   const font=await pdfDoc.embedFont(StandardFonts.Helvetica);
   const pages=pdfDoc.getPages();
   for(let i=0;i<pages.length;i++){const pg=pages[i];const idx=i+1;const pw=pg.getWidth(),ph=pg.getHeight();
-    /* 气泡 */
-    (state.bubblesByPage[idx]||[]).forEach(b=>{const cx=b.x/100*pw,cy=ph-b.y/100*ph;
+    const bubs=state.bubblesByPage[idx]||[];
+    /* 有气泡时，用 pdf.js 把该页渲染到离屏 canvas，用于逐像素检测气泡下方的线条/图像 */
+    let inkCanvas=null,pageScale=1;
+    if(bubs.length){
+      const jsPage=await state.pdfDoc.getPage(idx);
+      pageScale=Math.min(1.5,2400/Math.max(pw,ph));
+      const vp=jsPage.getViewport({scale:pageScale});
+      inkCanvas=document.createElement('canvas');inkCanvas.width=vp.width;inkCanvas.height=vp.height;
+      await jsPage.render({canvasContext:inkCanvas.getContext('2d'),viewport:vp}).promise;
+    }
+    /* 气泡：画一个「墨水遮罩」圆形贴图（压线处黑色）+ 互补色数字 + 气泡色箭头 */
+    for(const b of bubs){const cx=b.x/100*pw,cy=ph-b.y/100*ph;
       const ang=b.angle!==undefined?b.angle:{up:0,right:90,down:180,left:270}[b.dir||'up'];
       const rad=(b.size!==undefined?b.size:DEFAULT_BUBBLE_SIZE_PCT)/100*pw/2;
-      pg.drawCircle({x:cx,y:cy,size:rad,color:rgb(0.18,0.43,0.92),borderColor:rgb(0.18,0.43,0.92),borderWidth:0});
-      pg.drawText(String(b.num),{x:cx-rad*0.3,y:cy-rad*0.36,size:Math.max(6,rad*0.82),font,color:rgb(1,1,1)});
-      drawArrow(pg,cx,cy,ang,rad,rgb(0.18,0.43,0.92));});
+      const col=bubbleColor(b);const cc=hexToRgb(col);const colRgb=rgb(cc[0],cc[1],cc[2]);
+      const ccp=hexToRgb(complementColor(col));const compRgb=rgb(ccp[0],ccp[1],ccp[2]);
+      if(inkCanvas){
+        const pr=rad*pageScale,d=Math.max(4,Math.ceil(pr*2));
+        const pngCnv=document.createElement('canvas');pngCnv.width=pngCnv.height=d;
+        const pctx=pngCnv.getContext('2d');
+        const px0=b.x/100*pw*pageScale,py0=b.y/100*ph*pageScale;
+        drawInkMaskedCircle(pctx,inkCanvas,pr,pr,pr,col,px0,py0);
+        const blob=await new Promise(res=>pngCnv.toBlob(res,'image/png'));
+        if(blob){const img=await pdfDoc.embedPng(new Uint8Array(await blob.arrayBuffer()));pg.drawImage(img,{x:cx-rad,y:cy-rad,width:rad*2,height:rad*2});}
+      }else{
+        pg.drawCircle({x:cx,y:cy,size:rad,color:colRgb,borderColor:colRgb,borderWidth:0});
+      }
+      pg.drawText(String(b.num),{x:cx-rad*0.3,y:cy-rad*0.36,size:Math.max(6,rad*0.82),font,color:compRgb});
+      drawArrow(pg,cx,cy,ang,rad,colRgb);
+    }
     /* 标注 */
     (state.annByPage[idx]||[]).forEach(a=>drawAnnOnPdf(pg,a,pw,ph,font));
   }
@@ -607,6 +676,10 @@ function drawArrow(pg,cx,cy,angle,rad,color){
   pg.drawLine({start:{x:x2,y:y2},end:{x:x2-al*Math.cos(th+0.4),y:y2-al*Math.sin(th+0.4)},color,thickness:1.6});
 }
 function hexToRgb(h){const n=parseInt(h.replace('#',''),16);return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255];}
+function rgbToHex(r,g,b){const c=v=>Math.round(Math.max(0,Math.min(255,v))).toString(16).padStart(2,'0');return '#'+c(r)+c(g)+c(b);}
+/* 互补色：RGB 各通道取反（255-c），用于气泡中央数字，保证与气泡颜色形成强对比 */
+function complementColor(hex){const c=hexToRgb(hex);return rgbToHex(255-c[0]*255,255-c[1]*255,255-c[2]*255);}
+function bubbleColor(b){return b&&b.color||DEFAULT_BUBBLE_COLOR;}
 function drawAnnOnPdf(pg,a,pw,ph,font){const c=hexToRgb(a.color||'#e74c3c');const col=PDFLib.rgb(c[0],c[1],c[2]);const xy=(q)=>({x:q.x/100*pw,y:ph-q.y/100*ph});
   if(a.type==='arrow'||a.type==='line'){const p1=xy({x:a.x1Pct,y:a.y1Pct}),p2=xy({x:a.x2Pct,y:a.y2Pct});pg.drawLine({start:p1,end:p2,color:col,thickness:1.8});if(a.type==='arrow'){const ang=Math.atan2(p2.y-p1.y,p2.x-p1.x);const al=9;pg.drawLine({start:p2,end:{x:p2.x-2*al*Math.cos(ang-0.4),y:p2.y-2*al*Math.sin(ang-0.4)},color:col,thickness:1.8});pg.drawLine({start:p2,end:{x:p2.x-2*al*Math.cos(ang+0.4),y:p2.y-2*al*Math.sin(ang+0.4)},color:col,thickness:1.8});}}
   else if(a.type==='rect'){const p1=xy({x:a.x1Pct,y:a.y1Pct}),p2=xy({x:a.x2Pct,y:a.y2Pct});pg.drawRectangle({x:Math.min(p1.x,p2.x),y:Math.min(p1.y,p2.y),width:Math.abs(p2.x-p1.x),height:Math.abs(p2.y-p1.y),borderColor:col,borderWidth:1.8});}

@@ -64,17 +64,18 @@ body{
 .canvas-stage{position:relative; flex:0 0 auto; margin:0 auto; box-shadow:var(--shadow); border-radius:6px; overflow:hidden; background:#fff;}
 #pdfCanvas{display:block;}
 #overlayCanvas{position:absolute; left:0; top:0; width:100%; height:100%;}
+#bubbleBgCanvas{position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none;}
 .bubble-layer{position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none;}
 .canvas-hint{position:absolute; left:50%; bottom:12px; transform:translateX(-50%);
   background:rgba(31,41,55,.78); color:#fff; font-size:12px; padding:5px 14px; border-radius:20px; pointer-events:none;}
 
 /* ===== 气泡 ===== */
 .bubble{pointer-events:auto; position:absolute; transform:translate(-50%,-50%);
-  width:34px; height:34px; border-radius:50%; background:var(--primary); color:#fff;
+  width:34px; height:34px; border-radius:50%; background:transparent; color:#fff;
   display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:700;
-  cursor:grab; user-select:none; box-shadow:0 3px 8px rgba(47,111,235,.35); transition:transform .12s;
+  cursor:grab; user-select:none; box-shadow:0 3px 8px rgba(0,0,0,.22); transition:box-shadow .12s;
 }
-.bubble:hover{transform:translate(-50%,-50%) scale(1.12); z-index:9;}
+.bubble:hover{z-index:9; box-shadow:0 4px 12px rgba(0,0,0,.32);}
 .bubble.selected{outline:3px solid var(--warn); outline-offset:2px;}
 .bubble .num{pointer-events:none;}
 /* 箭头旋转层：整层绕气泡中心旋转，箭头固定在正上方指向外，即可实现 360° 任意方向 */
@@ -96,6 +97,8 @@ body{
   border-radius:7px; font-size:12.5px; background:#fcfcfd;}
 .bubble-item .badge{width:22px; height:22px; border-radius:50%; background:var(--primary); color:#fff;
   display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; flex:0 0 auto;}
+.color-input{width:26px; height:24px; border:1px solid var(--line); border-radius:5px; background:#fff;
+  padding:0 1px; cursor:pointer; flex:0 0 auto;}
 .bubble-item .meta{flex:1; color:var(--sub); font-size:11px;}
 .bubble-item .act{display:flex; gap:4px;}
 .angle-input,.size-input{width:46px; padding:2px 3px; border:1px solid var(--line); border-radius:4px; font-size:11px; text-align:center; color:var(--ink);}
