@@ -237,7 +237,7 @@
       catch(e){ await loadScript(LIB_CDN); }
       /* 主程序：DOM 可能尚未就绪，bubble-tool.js 内部按 readyState 自行初始化
        * 加版本参数防止浏览器缓存旧版 JS（旧版存在方向键/右键菜单 bug） */
-      await loadScript('bubble-tool.js?v=20260813k');
+      await loadScript('bubble-tool.js?v=20260813l');
     }catch(err){
       console.error('依赖加载失败：',err);
       showFatal(err.message);

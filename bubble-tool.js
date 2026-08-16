@@ -76,6 +76,7 @@ const state = {
   selectedAnnIndex: null,
   drawing: null,
   dragHandle: null,
+  pan: null,
   _mouse: null,
   history: [],
   tourStep: 0,
@@ -306,7 +307,8 @@ function bindEvents() {
   const stage = $('#canvasStage');
   stage.addEventListener('mousedown', onStageMouseDown);
   stage.addEventListener('mousemove', onStageMouseMove);
-  stage.addEventListener('mouseup', onStageMouseUp);
+  /* mouseup 绑定在 window：即使拖出画布松开，也能正确结束拖拽/平移 */
+  window.addEventListener('mouseup', onStageMouseUp);
   stage.addEventListener('contextmenu', onStageContextMenu);
   $('#canvasStage').addEventListener('dblclick', onStageDblClick);
 
@@ -546,17 +548,32 @@ function onStageMouseDown(ev) {
       state.selectedAnnIndex = idx;
       redraw();
       renderAnnList();
-    } else if (state.selectedBubbleId || state._dirBubble || state.selectedAnnIndex !== null) {
-      state.selectedBubbleId = null;
-      state._dirBubble = null;
-      state.selectedAnnIndex = null;
-      redraw();
-      renderAnnList();
+    } else {
+      /* 空白处：进入平移模式（拖动平移 PDF，单击取消选中，见 onStageMouseUp） */
+      const sc = $('#canvasScroll');
+      state.pan = {
+        x: ev.clientX,
+        y: ev.clientY,
+        sl: sc.scrollLeft,
+        st: sc.scrollTop,
+        moved: false,
+      };
     }
   }
 }
 function onStageMouseMove(ev) {
   state._mouse = eventToStage(ev);
+  /* 平移模式：拖动空白处平移 PDF 视图 */
+  if (state.pan) {
+    const dx = ev.clientX - state.pan.x,
+      dy = ev.clientY - state.pan.y;
+    if (!state.pan.moved && Math.hypot(dx, dy) > 3) state.pan.moved = true;
+    if (state.pan.moved) {
+      $('#canvasScroll').scrollLeft = state.pan.sl - dx;
+      $('#canvasScroll').scrollTop = state.pan.st - dy;
+    }
+    return;
+  }
   if (!state.drawing && !state.dragBubble && !state.dragHandle) return;
   const p = state._mouse;
   if (state.dragHandle) {
@@ -597,6 +614,21 @@ function onStageMouseUp() {
   if (state.dragBubble) {
     state.dragBubble = null;
     renderBubbleList();
+    return;
+  }
+  if (state.pan) {
+    const wasMoved = state.pan.moved;
+    state.pan = null;
+    if (!wasMoved) {
+      /* 空白处单击（未拖动）：取消所有选中（保留原行为） */
+      if (state.selectedBubbleId || state._dirBubble || state.selectedAnnIndex !== null) {
+        state.selectedBubbleId = null;
+        state._dirBubble = null;
+        state.selectedAnnIndex = null;
+        redraw();
+        renderAnnList();
+      }
+    }
     return;
   }
   if (!state.drawing) return;
@@ -1411,6 +1443,15 @@ const KEY_DIR = {
 };
 const DIR_LABEL = { up: '上', left: '左', down: '下', right: '右' };
 const DIR_ANGLE = { up: 0, right: 90, down: 180, left: 270 };
+/* 平移 PDF 视图：滚动 canvasScroll。step 按当前视口宽度比例，缩放后平移量随之自适应 */
+function panCanvas(dir) {
+  const sc = $('#canvasScroll');
+  const step = Math.max(30, Math.round(state.pageInfo.w * 0.005));
+  if (dir === 'left') sc.scrollLeft -= step;
+  else if (dir === 'right') sc.scrollLeft += step;
+  else if (dir === 'up') sc.scrollTop -= step;
+  else if (dir === 'down') sc.scrollTop += step;
+}
 function onKeyDown(ev) {
   if (['INPUT', 'TEXTAREA'].includes(ev.target.tagName)) return;
   if (ev.ctrlKey && ev.key === 'z') {
@@ -1447,6 +1488,10 @@ function onKeyDown(ev) {
       state._dirBubble = null;
       return;
     }
+    /* 未选中气泡：WASD/方向键平移 PDF 视图 */
+    ev.preventDefault();
+    panCanvas(dir);
+    return;
   }
   /* 按 o：选中气泡时，箭头指向鼠标当前位置（360° 任意方向） */
   if (ev.key.toLowerCase() === 'o') {
