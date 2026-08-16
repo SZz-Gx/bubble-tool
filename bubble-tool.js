@@ -320,6 +320,7 @@ const DEFAULT_BUBBLE_COLOR='#2f6feb'; /* 气泡默认颜色（与旧版 --primar
 /* 墨水检测阈值：PDF 像素亮度低于此值视为「线条/图像」内容（黑白工程图：白底≈255、墨线≈0）。
  * 取值偏宽松，以覆盖灰色扫描件与抗锯齿细线。 */
 const INK_THRESHOLD=200;
+const GOLD_BORDER_COLOR='#d4af37'; /* 气泡外圈黑金色（金属金）描边 */
 function bubbleSizePx(b){return (b.size!==undefined?b.size:DEFAULT_BUBBLE_SIZE_PCT)/100*state.pageInfo.w;}
 function nearestDir(angle){angle=((angle%360)+360)%360;if(angle>=315||angle<45)return 'up';if(angle<135)return 'right';if(angle<225)return 'down';return 'left';}
 function renderBubbles(){drawBubbleBackgrounds();const layer=$('#bubbleLayer');layer.innerHTML='';state.bubbles.forEach(b=>{const c=pctToPx(b);const size=bubbleSizePx(b);const col=bubbleColor(b);const el=document.createElement('div');el.className='bubble'+(state.selectedBubbleId===b.id?' selected':'');el.style.left=c.x+'px';el.style.top=c.y+'px';el.style.width=size+'px';el.style.height=size+'px';el.style.fontSize=Math.max(8,Math.round(size*0.4))+'px';
@@ -344,22 +345,27 @@ function renderBubbles(){drawBubbleBackgrounds();const layer=$('#bubbleLayer');l
 function drawInkMaskedCircle(targetCtx,srcCanvas,tcx,tcy,r,fillColor,scx,scy){
   targetCtx.beginPath();targetCtx.arc(tcx,tcy,r,0,Math.PI*2);targetCtx.fillStyle=fillColor;targetCtx.fill();
   const sw=srcCanvas.width,sh=srcCanvas.height;
-  const x0=Math.floor(tcx-r),y0=Math.floor(tcy-r),x1=Math.ceil(tcx+r),y1=Math.ceil(tcy+r);
   const sx0=Math.max(0,Math.floor(scx-r)),sy0=Math.max(0,Math.floor(scy-r));
   const sx1=Math.min(sw,Math.ceil(scx+r)),sy1=Math.min(sh,Math.ceil(scy+r));
-  if(sx1<=sx0||sy1<=sy0)return;
-  const img=srcCanvas.getContext('2d').getImageData(sx0,sy0,sx1-sx0,sy1-sy0).data;
-  targetCtx.fillStyle='#000000';
-  for(let ty=y0;ty<y1;ty++){
-    const sy=scy+(ty-tcy);if(sy<sy0||sy>=sy1)continue;
-    for(let tx=x0;tx<x1;tx++){
-      const dx=tx-tcx,dy=ty-tcy;if(dx*dx+dy*dy>r*r)continue;
-      const sx=scx+(tx-tcx);if(sx<sx0||sx>=sx1)continue;
-      const i=((sy-sy0)*(sx1-sx0)+(sx-sx0))*4;
-      const L=0.299*img[i]+0.587*img[i+1]+0.114*img[i+2];
-      if(L<INK_THRESHOLD)targetCtx.fillRect(tx,ty,1,1);
+  if(sx1>sx0&&sy1>sy0){
+    const x0=Math.floor(tcx-r),y0=Math.floor(tcy-r),x1=Math.ceil(tcx+r),y1=Math.ceil(tcy+r);
+    const img=srcCanvas.getContext('2d').getImageData(sx0,sy0,sx1-sx0,sy1-sy0).data;
+    targetCtx.fillStyle='#000000';
+    for(let ty=y0;ty<y1;ty++){
+      const sy=scy+(ty-tcy);if(sy<sy0||sy>=sy1)continue;
+      for(let tx=x0;tx<x1;tx++){
+        const dx=tx-tcx,dy=ty-tcy;if(dx*dx+dy*dy>r*r)continue;
+        const sx=scx+(tx-tcx);if(sx<sx0||sx>=sx1)continue;
+        const i=((sy-sy0)*(sx1-sx0)+(sx-sx0))*4;
+        const L=0.299*img[i]+0.587*img[i+1]+0.114*img[i+2];
+        if(L<INK_THRESHOLD)targetCtx.fillRect(tx,ty,1,1);
+      }
     }
   }
+  /* 外圈黑金色描边（最后画，保证在墨水遮罩之上） */
+  const bw=Math.max(1.5,r*0.12);
+  targetCtx.beginPath();targetCtx.arc(tcx,tcy,Math.max(0,r-bw/2),0,Math.PI*2);
+  targetCtx.strokeStyle=GOLD_BORDER_COLOR;targetCtx.lineWidth=bw;targetCtx.stroke();
 }
 function drawBubbleBackgrounds(){
   const bg=$('#bubbleBgCanvas');if(!bg||!bg.width)return;
