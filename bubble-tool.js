@@ -25,6 +25,9 @@ const state={
   selectedBubbleId:null,draftBubble:null,selectedAnnIndex:null,
   drawing:null,dragHandle:null,_mouse:null,history:[],tourStep:0,
 };
+/* 缩放范围：MIN/MAX 为相对基准视图（state.scale=1.2 时显示 100%）的倍数。
+ * MAX 从旧版 2.5 提升到 10，便于放大查看工程图细节（约 833%）。 */
+const MIN_SCALE=0.5, MAX_SCALE=10;
 const TOUR=[
   {title:'欢迎使用工程气泡图标注工具',desc:'本向导用 6 步带你快速上手。随时可点右上角「帮助」再次查看。',spot:null},
   {title:'① 加载 PDF',desc:'将本地 PDF 拖入页面，或点击「选择文件」。文件仅在浏览器内解析，不会上传。',spot:'#dropZone'},
@@ -74,8 +77,8 @@ function bindEvents(){
   $('#nextPage').addEventListener('click',()=>goPage(state.pageNum+1));
   $('#lastPage').addEventListener('click',()=>goPage(state.pageCount));
   $('#pageInput').addEventListener('change',e=>goPage(+e.target.value));
-  $('#zoomIn').addEventListener('click',()=>{state.scale=Math.min(2.5,state.scale+0.15);renderPage();});
-  $('#zoomOut').addEventListener('click',()=>{state.scale=Math.max(0.5,state.scale-0.15);renderPage();});
+  $('#zoomIn').addEventListener('click',()=>{state.scale=Math.min(MAX_SCALE,state.scale+0.15);renderPage();});
+  $('#zoomOut').addEventListener('click',()=>{state.scale=Math.max(MIN_SCALE,state.scale-0.15);renderPage();});
   /* Ctrl+滚轮缩放图纸；Shift+滚轮调整选中气泡大小（向上变大向下变小）；气泡/标注按百分比存储，缩放重绘时序号随之移动 */
   let zooming=false,zoomDirty=false,zoomAnchor=null;
   let sizeScrollTimer=null,sizeScrollPushed=false;
@@ -87,7 +90,7 @@ function bindEvents(){
       const sr=scroll.getBoundingClientRect();
       const p=eventToStage(ev);
       zoomAnchor={mx:ev.clientX-sr.left,my:ev.clientY-sr.top,pctX:p.x/state.pageInfo.w,pctY:p.y/state.pageInfo.h};
-      state.scale=Math.max(0.5,Math.min(2.5,state.scale+(ev.deltaY<0?0.15:-0.15)));
+      state.scale=Math.max(MIN_SCALE,Math.min(MAX_SCALE,state.scale+(ev.deltaY<0?0.15:-0.15)));
       zoomDirty=true;
       if(zooming) return;
       zooming=true;
