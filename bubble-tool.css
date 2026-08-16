@@ -101,9 +101,10 @@ body{
   padding:0 1px; cursor:pointer; flex:0 0 auto;}
 .bubble-item .meta{flex:1; color:var(--sub); font-size:11px;}
 .bubble-item .act{display:flex; gap:4px;}
-.angle-input,.size-input{width:46px; padding:2px 3px; border:1px solid var(--line); border-radius:4px; font-size:11px; text-align:center; color:var(--ink);}
-.angle-input:focus,.size-input:focus{outline:none; border-color:var(--primary);}
+.angle-input,.size-input,.opacity-input{width:46px; padding:2px 3px; border:1px solid var(--line); border-radius:4px; font-size:11px; text-align:center; color:var(--ink);}
+.angle-input:focus,.size-input:focus,.opacity-input:focus{outline:none; border-color:var(--primary);}
 .size-input{width:50px;}
+.opacity-input{width:44px;}
 .icon-btn{width:24px; height:24px; border:none; border-radius:5px; background:#f0f2f5; cursor:pointer; font-size:12px;}
 .icon-btn:hover{background:var(--primary-soft); color:var(--primary);}
 .ann-item .swatch{width:14px; height:14px; border-radius:3px; flex:0 0 auto;}

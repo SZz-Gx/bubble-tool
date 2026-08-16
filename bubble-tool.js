@@ -28,6 +28,8 @@ const state={
 /* 缩放范围：MIN/MAX 为相对基准视图（state.scale=1.2 时显示 100%）的倍数。
  * MAX 从旧版 2.5 提升到 10，便于放大查看工程图细节（约 833%）。 */
 const MIN_SCALE=0.5, MAX_SCALE=10;
+/* T 键 + 滚轮调透明度的手势状态（模块级，供 keydown/keyup/wheel 共享） */
+let tKeyDown=false,tKeyScrolled=false;
 const TOUR=[
   {title:'欢迎使用工程气泡图标注工具',desc:'本向导用 6 步带你快速上手。随时可点右上角「帮助」再次查看。',spot:null},
   {title:'① 加载 PDF',desc:'将本地 PDF 拖入页面，或点击「选择文件」。文件仅在浏览器内解析，不会上传。',spot:'#dropZone'},
@@ -79,9 +81,11 @@ function bindEvents(){
   $('#pageInput').addEventListener('change',e=>goPage(+e.target.value));
   $('#zoomIn').addEventListener('click',()=>{state.scale=Math.min(MAX_SCALE,state.scale+0.15);renderPage();});
   $('#zoomOut').addEventListener('click',()=>{state.scale=Math.max(MIN_SCALE,state.scale-0.15);renderPage();});
-  /* Ctrl+滚轮缩放图纸；Shift+滚轮调整选中气泡大小（向上变大向下变小）；气泡/标注按百分比存储，缩放重绘时序号随之移动 */
+  /* Ctrl+滚轮缩放图纸；Shift+滚轮调整选中气泡大小（向上变大向下变小）；
+   * 按住 T + 滚轮调整选中气泡透明度；气泡/标注按百分比存储，缩放重绘时序号随之移动 */
   let zooming=false,zoomDirty=false,zoomAnchor=null;
   let sizeScrollTimer=null,sizeScrollPushed=false;
+  let opacityScrollTimer=null,opacityScrollPushed=false;
   $('#canvasScroll').addEventListener('wheel',ev=>{
     if(ev.ctrlKey){
       ev.preventDefault();
@@ -121,6 +125,20 @@ function bindEvents(){
       }
       return;
     }
+    if(tKeyDown){
+      const b=state.bubbles.find(x=>x.id===state.selectedBubbleId);
+      if(b){
+        ev.preventDefault();
+        tKeyScrolled=true;
+        if(!opacityScrollPushed){opacityScrollPushed=true;pushHistory();}
+        clearTimeout(opacityScrollTimer);
+        opacityScrollTimer=setTimeout(()=>{opacityScrollPushed=false;},400);
+        const cur=b.opacity!==undefined?b.opacity:1;
+        b.opacity=+Math.max(0,Math.min(1,cur+(ev.deltaY<0?0.05:-0.05))).toFixed(2);
+        renderBubbles();drawOverlay();renderBubbleList();
+      }
+      return;
+    }
   },{passive:false});
 
   /* 导出/导入 */
@@ -148,6 +166,13 @@ function bindEvents(){
 
   /* 键盘 */
   window.addEventListener('keydown',onKeyDown);
+  /* 松开 T 键：若期间没有用滚轮调过透明度，则按单击 T 处理（切换文本工具） */
+  window.addEventListener('keyup',ev=>{
+    if(ev.key.toLowerCase()==='t'&&!['INPUT','TEXTAREA'].includes(ev.target.tagName)){
+      if(tKeyDown&&!tKeyScrolled)setTool('text');
+      tKeyDown=false;tKeyScrolled=false;
+    }
+  });
 
   /* 文本弹窗 */
   $('#textModalOk').addEventListener('click',()=>{const v=$('#textModalInput').value.trim();if(v)finishText(v);$('#textModalMask').hidden=true;});
@@ -274,6 +299,8 @@ function selectBubble(id){state.selectedBubbleId=id;state.selectedAnnIndex=null;
 function deleteBubble(id){pushHistory();state.bubbles=state.bubbles.filter(b=>b.id!==id);if(state.selectedBubbleId===id)state.selectedBubbleId=null;renderBubbles();renderBubbleList();}
 function changeBubbleAngle(b,angle){pushHistory();b.angle=+angle.toFixed(1);b.dir=nearestDir(angle);renderBubbles();renderBubbleList();}
 function changeBubbleSize(b,size){pushHistory();b.size=+Math.max(0.1,size).toFixed(2);renderBubbles();drawOverlay();renderBubbleList();}
+function changeBubbleOpacity(b,opacity){if(!b)return;const v=Math.max(0,Math.min(1,+opacity||0));pushHistory();b.opacity=+v.toFixed(2);renderBubbles();drawOverlay();renderBubbleList();}
+async function editBubbleOpacity(b){const cur=Math.round((b.opacity!==undefined?b.opacity:1)*100);const v=await showModal('修改气泡透明度（0~100，100=不透明）',String(cur));if(v==null)return;const n=+v;if(isNaN(n)||n<0||n>100)return Toast('透明度须为 0~100');changeBubbleOpacity(b,n/100);}
 async function editBubbleNumber(b){const v=await showModal('修改气泡编号（#'+b.num+'）',String(b.num));if(v==null)return;const n=+v;if(!n||n<=0)return Toast('编号须为正整数');if(state.bubbles.some(x=>x.num===n&&x.id!==b.id))return Toast('编号 '+n+' 已存在');pushHistory();b.num=n;renderBubbles();renderBubbleList();}
 function batchOffset(){const from=$('#batchFrom').value===''?null:+$('#batchFrom').value;const to=$('#batchTo').value===''?null:+$('#batchTo').value;const n=+$('#batchN').value||0;if(!n)return;const arr=state.bubbles.filter(b=>(from==null||b.num>=from)&&(to==null||b.num<=to));if(!arr.length)return Toast('没有符合条件的编号区间');
   /* 先模拟偏移，检测冲突；有冲突则不修改任何数据 */
@@ -338,7 +365,8 @@ function drawBubbleBackgrounds(){
   const bg=$('#bubbleBgCanvas');if(!bg||!bg.width)return;
   const pdf=$('#pdfCanvas');if(!pdf.width)return;
   const ctx=bg.getContext('2d');ctx.clearRect(0,0,bg.width,bg.height);
-  state.bubbles.forEach(b=>{const c=pctToPx(b);const r=bubbleSizePx(b)/2;drawInkMaskedCircle(ctx,pdf,c.x,c.y,r,bubbleColor(b),c.x,c.y);});
+  state.bubbles.forEach(b=>{const c=pctToPx(b);const r=bubbleSizePx(b)/2;const op=bubbleOpacity(b);ctx.globalAlpha=op;drawInkMaskedCircle(ctx,pdf,c.x,c.y,r,bubbleColor(b),c.x,c.y);});
+  ctx.globalAlpha=1;
 }
 function drawOverlay(){const ov=$('#overlayCanvas');const ctx=ov.getContext('2d');ctx.clearRect(0,0,ov.width,ov.height);
   state.anns.forEach((a,i)=>{drawAnn(ctx,a);if(i===state.selectedAnnIndex)drawAnnSelection(ctx,a);});
@@ -544,6 +572,7 @@ async function onCtxMenuClick(ev){const act=ev.target.dataset.act;const m=$('#ct
   else if(act==='delBubble'){if(t.bubble)deleteBubble(t.bubble.id);}
   else if(act==='editDir'){if(t.bubble){selectBubble(t.bubble.id);Toast('按 WASD 或方向键调整箭头');state._dirBubble=t.bubble;}}
   else if(act==='editNum'){if(t.bubble)editBubbleNumber(t.bubble);}
+  else if(act==='editOpacity'){if(t.bubble)editBubbleOpacity(t.bubble);}
 }
 
 /* ---------- 键盘 ---------- */
@@ -576,6 +605,11 @@ function onKeyDown(ev){if(['INPUT','TEXTAREA'].includes(ev.target.tagName))retur
       return;
     }
   }
+  /* T 键：按住 T + 滚轮 = 调选中气泡透明度；单击 T（无滚轮）在 keyup 时切换文本工具 */
+  if(ev.key.toLowerCase()==='t'&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){
+    if(!ev.repeat)tKeyScrolled=false;
+    tKeyDown=true;ev.preventDefault();return;
+  }
   const map={b:'bubble',t:'text',a:'arrow',r:'rect',c:'circle',l:'line',d:'draw',h:'highlight',u:'underline',v:'select'};
   if(map[ev.key]) return setTool(map[ev.key]);
 }
@@ -589,8 +623,8 @@ function undo(){if(!state.history.length)return;const cur=JSON.parse(state.histo
 
 /* ---------- 右侧列表 ---------- */
 function renderBubbleList(){const ul=$('#bubbleList');ul.innerHTML='';if(!state.bubbles.length){ul.innerHTML='<div style="color:#9aa4b1;font-size:12px;text-align:center;padding:18px 0;">当前页暂无气泡</div>';return;}
-  state.bubbles.slice().sort((a,b)=>a.num-b.num).forEach(b=>{const li=document.createElement('li');li.className='bubble-item';const sz=b.size!==undefined?b.size:DEFAULT_BUBBLE_SIZE_PCT;const col=bubbleColor(b);const ccol=complementColor(col);
-    li.innerHTML=`<span class="badge" style="background:${col};color:${ccol}">${b.num}</span><input class="color-input" type="color" value="${col}" title="气泡颜色"><span class="meta">大小:<input class="size-input" type="number" value="${sz}" min="0.1" max="60" step="0.1">% 角度:<input class="angle-input" type="number" value="${Math.round(((bubbleAngle(b)%360)+360)%360)}" min="0" max="360" step="1">°</span><span class="act"><button class="icon-btn" title="定位">◎</button><button class="icon-btn" title="删除">✕</button></span>`;
+  state.bubbles.slice().sort((a,b)=>a.num-b.num).forEach(b=>{const li=document.createElement('li');li.className='bubble-item';const sz=b.size!==undefined?b.size:DEFAULT_BUBBLE_SIZE_PCT;const col=bubbleColor(b);const ccol=complementColor(col);const op=Math.round(bubbleOpacity(b)*100);
+    li.innerHTML=`<span class="badge" style="background:${col};color:${ccol}">${b.num}</span><input class="color-input" type="color" value="${col}" title="气泡颜色"><span class="meta">大小:<input class="size-input" type="number" value="${sz}" min="0.1" max="60" step="0.1">% 角度:<input class="angle-input" type="number" value="${Math.round(((bubbleAngle(b)%360)+360)%360)}" min="0" max="360" step="1">° 透明:<input class="opacity-input" type="number" value="${op}" min="0" max="100" step="1">%</span><span class="act"><button class="icon-btn" title="定位">◎</button><button class="icon-btn" title="删除">✕</button></span>`;
     const ci=li.querySelector('.color-input');
     ci.addEventListener('mousedown',ev=>ev.stopPropagation());
     ci.addEventListener('click',ev=>ev.stopPropagation());
@@ -603,6 +637,10 @@ function renderBubbleList(){const ul=$('#bubbleList');ul.innerHTML='';if(!state.
     ai.addEventListener('mousedown',ev=>ev.stopPropagation());
     ai.addEventListener('click',ev=>ev.stopPropagation());
     ai.addEventListener('change',ev=>{const v=+ev.target.value;if(!isNaN(v))changeBubbleAngle(b,((v%360)+360)%360);});
+    const oi=li.querySelector('.opacity-input');
+    oi.addEventListener('mousedown',ev=>ev.stopPropagation());
+    oi.addEventListener('click',ev=>ev.stopPropagation());
+    oi.addEventListener('change',ev=>{const v=+ev.target.value;if(!isNaN(v))changeBubbleOpacity(b,v/100);});
     li.querySelector('.icon-btn:nth-child(1)').addEventListener('click',()=>{selectBubble(b.id);const c=pctToPx(b);$('#canvasScroll').scrollTo({left:c.x-200,top:c.y-200,behavior:'smooth'});});
     li.querySelector('.icon-btn:nth-child(2)').addEventListener('click',()=>deleteBubble(b.id));ul.appendChild(li);});
 }
@@ -647,11 +685,13 @@ async function exportAnnotatedPDF(){if(!state.pdfDoc)return Toast('请先加载 
         const pngCnv=document.createElement('canvas');pngCnv.width=pngCnv.height=d;
         const pctx=pngCnv.getContext('2d');
         const px0=b.x/100*pw*pageScale,py0=b.y/100*ph*pageScale;
+        pctx.globalAlpha=bubbleOpacity(b);
         drawInkMaskedCircle(pctx,inkCanvas,pr,pr,pr,col,px0,py0);
+        pctx.globalAlpha=1;
         const blob=await new Promise(res=>pngCnv.toBlob(res,'image/png'));
         if(blob){const img=await pdfDoc.embedPng(new Uint8Array(await blob.arrayBuffer()));pg.drawImage(img,{x:cx-rad,y:cy-rad,width:rad*2,height:rad*2});}
       }else{
-        pg.drawCircle({x:cx,y:cy,size:rad,color:colRgb,borderColor:colRgb,borderWidth:0});
+        pg.drawCircle({x:cx,y:cy,size:rad,color:colRgb,borderColor:colRgb,borderWidth:0,opacity:bubbleOpacity(b)});
       }
       pg.drawText(String(b.num),{x:cx-rad*0.3,y:cy-rad*0.36,size:Math.max(6,rad*0.82),font,color:compRgb});
       drawArrow(pg,cx,cy,ang,rad,colRgb);
@@ -683,6 +723,7 @@ function rgbToHex(r,g,b){const c=v=>Math.round(Math.max(0,Math.min(255,v))).toSt
 /* 互补色：RGB 各通道取反（255-c），用于气泡中央数字，保证与气泡颜色形成强对比 */
 function complementColor(hex){const c=hexToRgb(hex);return rgbToHex(255-c[0]*255,255-c[1]*255,255-c[2]*255);}
 function bubbleColor(b){return b&&b.color||DEFAULT_BUBBLE_COLOR;}
+function bubbleOpacity(b){return b&&b.opacity!==undefined?b.opacity:1;}
 function drawAnnOnPdf(pg,a,pw,ph,font){const c=hexToRgb(a.color||'#e74c3c');const col=PDFLib.rgb(c[0],c[1],c[2]);const xy=(q)=>({x:q.x/100*pw,y:ph-q.y/100*ph});
   if(a.type==='arrow'||a.type==='line'){const p1=xy({x:a.x1Pct,y:a.y1Pct}),p2=xy({x:a.x2Pct,y:a.y2Pct});pg.drawLine({start:p1,end:p2,color:col,thickness:1.8});if(a.type==='arrow'){const ang=Math.atan2(p2.y-p1.y,p2.x-p1.x);const al=9;pg.drawLine({start:p2,end:{x:p2.x-2*al*Math.cos(ang-0.4),y:p2.y-2*al*Math.sin(ang-0.4)},color:col,thickness:1.8});pg.drawLine({start:p2,end:{x:p2.x-2*al*Math.cos(ang+0.4),y:p2.y-2*al*Math.sin(ang+0.4)},color:col,thickness:1.8});}}
   else if(a.type==='rect'){const p1=xy({x:a.x1Pct,y:a.y1Pct}),p2=xy({x:a.x2Pct,y:a.y2Pct});pg.drawRectangle({x:Math.min(p1.x,p2.x),y:Math.min(p1.y,p2.y),width:Math.abs(p2.x-p1.x),height:Math.abs(p2.y-p1.y),borderColor:col,borderWidth:1.8});}
