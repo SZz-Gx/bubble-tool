@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>工程气泡图 & PDF 标注工具</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="bubble-tool.css?v=20260813e">
+<link rel="stylesheet" href="bubble-tool.css?v=20260813h">
 </head>
 <body>
 <!-- 顶部常驻工具栏 -->
@@ -127,6 +127,8 @@
   <button data-act="editDir">↺ 修改箭头指向（WASD/方向键）</button>
   <button data-act="editNum">✏️ 修改数字编号…</button>
   <button data-act="editOpacity">💧 修改透明度…</button>
+  <button data-act="editFill">🎨 修改填充色…</button>
+  <button data-act="editBorder">🖊 修改边框色…</button>
 </div>
 
 <!-- 编号输入弹窗 -->
@@ -137,6 +139,18 @@
     <div class="modal-actions">
       <button class="tool-btn" id="modalCancel">取消</button>
       <button class="tool-btn primary" id="modalOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 颜色选择弹窗 -->
+<div class="modal-mask" id="colorModalMask" hidden>
+  <div class="modal">
+    <div class="modal-title" id="colorModalTitle">修改颜色</div>
+    <input class="modal-input" id="colorModalInput" type="color" value="#2f6feb">
+    <div class="modal-actions">
+      <button class="tool-btn" id="colorModalCancel">取消</button>
+      <button class="tool-btn primary" id="colorModalOk">确定</button>
     </div>
   </div>
 </div>
@@ -223,7 +237,7 @@
       catch(e){ await loadScript(LIB_CDN); }
       /* 主程序：DOM 可能尚未就绪，bubble-tool.js 内部按 readyState 自行初始化
        * 加版本参数防止浏览器缓存旧版 JS（旧版存在方向键/右键菜单 bug） */
-      await loadScript('bubble-tool.js?v=20260813e');
+      await loadScript('bubble-tool.js?v=20260813h');
     }catch(err){
       console.error('依赖加载失败：',err);
       showFatal(err.message);

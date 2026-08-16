@@ -80,9 +80,7 @@ body{
 .bubble .num{pointer-events:none;}
 /* 箭头旋转层：整层绕气泡中心旋转，箭头固定在正上方指向外，即可实现 360° 任意方向 */
 .bubble .arrow-rot{position:absolute; inset:0; transform-origin:center; pointer-events:none;}
-.bubble .arrow{position:absolute; left:50%; top:0; transform:translate(-50%,-100%);
-  width:0; height:0; border-style:solid;
-  border-width:0 7px 12px 7px; border-color:transparent transparent var(--primary) transparent;}
+.bubble .arrow{position:absolute; left:50%; top:0; transform:translate(-50%,-100%); overflow:visible;}
 
 /* ===== 右侧面板 ===== */
 .side-panel{width:300px; flex:0 0 300px; background:var(--card); border-left:1px solid var(--line);
@@ -98,6 +96,8 @@ body{
 .bubble-item .badge{width:22px; height:22px; border-radius:50%; background:var(--primary); color:#fff;
   display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; flex:0 0 auto;}
 .color-input{width:26px; height:24px; border:1px solid var(--line); border-radius:5px; background:#fff;
+  padding:0 1px; cursor:pointer; flex:0 0 auto;}
+.border-input{width:26px; height:24px; border:1px solid var(--line); border-radius:5px; background:#fff;
   padding:0 1px; cursor:pointer; flex:0 0 auto;}
 .bubble-item .meta{flex:1; color:var(--sub); font-size:11px;}
 .bubble-item .act{display:flex; gap:4px;}
